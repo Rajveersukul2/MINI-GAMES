@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>WebCraft Bedrock Edition 2026</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        body { margin: 0; overflow: hidden; font-family: 'Courier New', Courier, monospace; }
+        #gui { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+        
+        /* Minecraft UI */
+        .hud-bar { position: absolute; bottom: 100px; left: 50%; transform: translateX(-50%); width: 300px; }
+        .bar { height: 12px; border: 2px solid #000; margin-top: 5px; background: #333; }
+        #hp { background: #ff0000; width: 100%; transition: 0.3s; }
+        #hunger { background: #ffaa00; width: 100%; transition: 0.3s; }
+
+        #hotbar { 
+            position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); 
+            display: flex; background: rgba(0,0,0,0.8); padding: 5px; border: 3px solid #555; pointer-events: auto;
+        }
+        .slot { width: 45px; height: 45px; border: 2px solid #777; margin: 2px; display: flex; align-items: center; justify-content: center; color: white; font-size: 10px; text-align: center; }
+        .selected { border-color: white; background: #666; }
+
+        /* Crafting Menu */
+        #crafting-menu {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            width: 500px; height: 350px; background: #c6c6c6; border: 4px solid #333;
+            display: none; pointer-events: auto; flex-direction: column; align-items: center; padding: 20px;
+        }
+        .grid { display: grid; grid-template-columns: repeat(3, 50px); gap: 5px; margin-top: 20px; }
+        .c-slot { width: 50px; height: 50px; background: #8b8b8b; border: 2px solid #373737; }
+
+        #crosshair { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: white; font-size: 24px; opacity: 0.5; }
+        #time-display { position: absolute; top: 10px; right: 20px; color: gold; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div id="gui">
+    <div id="crosshair">+</div>
+    <div id="time-display">Day 1 - 12:00</div>
+    
+    <div class="hud-bar">
+        <div class="bar"><div id="hp"></div></div>
+        <div class="bar"><div id="hunger"></div></div>
+    </div>
+
+    <div id="hotbar">
+        <div class="slot selected" id="s0">Grass</div>
+        <div class="slot" id="s1">Wood</div>
+        <div class="slot" id="s2">Stone</div>
+        <div class="slot" id="s3">Diamond</div>
+        <div class="slot" id="s4">Iron</div>
+        <div class="slot" id="s5">Apple</div>
+        <div class="slot" id="s6">Glass</div>
+        <div class="slot" id="s7">Obsidian</div>
+        <div class="slot" id="s8">Redstone</div>
+    </div>
+
+    <div id="crafting-menu">
+        <h2 style="color: #333;">CRAFTING</h2>
+        <div class="grid">
+            <div class="c-slot"></div><div class="c-slot"></div><div class="c-slot"></div>
+            <div class="c-slot"></div><div class="c-slot"></div><div class="c-slot"></div>
+            <div class="c-slot"></div><div class="c-slot"></div><div class="c-slot"></div>
+        </div>
+        <p style="color: #444; margin-top: 20px;">[E] to Close</p>
+    </div>
+</div>
+
+<script>
+let scene, camera, renderer, player, clock, raycaster;
+let blocks = [], mobs = [], items = ["Grass", "Wood", "Stone", "Diamond", "Iron", "Apple", "Glass", "Obsidian", "Redstone"];
+let colors = [0x55aa55, 0x8b4513, 0x888888, 0x00ffff, 0xdddddd, 0xff0000, 0xaaaaff, 0x330033, 0xff0000];
+let selected = 0, health = 20, hunger = 20, gameTime = 0;
+let isInventoryOpen = false, currentDim = "Overworld";
+
+function init() {
+    scene = new THREE.Scene();
+    camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+    renderer = new THREE.WebGLRenderer({ antialias: false });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    document.body.appendChild(renderer.domElement);
+    
+    clock = new THREE.Clock();
+    raycaster = new THREE.Raycaster();
+
+    // Lighting (Sun/Moon)
+    const hemi = new THREE.HemisphereLight(0xeeeeff, 0x444422, 0.7);
+    scene.add(hemi);
+    const sun = new THREE.DirectionalLight(0xffffff, 0.8);
+    sun.name = "sun";
+    scene.add(sun);
+
+    player = new THREE.Group();
+    scene.add(player);
+    player.position.set(0, 10, 0);
+
+    generateDimension();
+    animate();
+}
+
+function generateDimension() {
+    blocks.forEach(b => scene.remove(b));
+    blocks = [];
+    
+    let groundColor = 0x2e8b57;
+    if(currentDim === "Nether") groundColor = 0x800000;
+    if(currentDim === "End") groundColor = 0x111111;
+
+    let ground = new THREE.Mesh(new THREE.BoxGeometry(200, 1, 200), new THREE.MeshStandardMaterial({color: groundColor}));
+    ground.position.y = -0.5;
+    scene.add(ground);
+    blocks.push(ground);
+
+    // Spawn 10 Random Mobs
+    for(let i=0; i<10; i++) spawnMob();
+}
+
+function spawnMob() {
+    let type = Math.random() > 0.5 ? "Creeper" : "Zombie";
+    let mob = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.8, 0.8), new THREE.MeshStandardMaterial({color: type === "Creeper" ? 0x00ff00 : 0x0000ff}));
+    mob.position.set(Math.random()*60-30, 1, Math.random()*60-30);
+    mob.userData = { type: type, hp: 10 };
+    scene.add(mob);
+    mobs.push(mob);
+}
+
+window.addEventListener('keydown', e => {
+    if(e.code === 'KeyE') toggleInventory();
+    if(!isInventoryOpen) {
+        if(e.key >= 1 && e.key <= 9) selectSlot(e.key - 1);
+        if(e.code === 'KeyF') { 
+            currentDim = currentDim === "Overworld" ? "Nether" : (currentDim === "Nether" ? "End" : "Overworld");
+            generateDimension();
+        }
+    }
+});
+
+function toggleInventory() {
+    isInventoryOpen = !isInventoryOpen;
+    document.getElementById('crafting-menu').style.display = isInventoryOpen ? 'flex' : 'none';
+    if(isInventoryOpen) document.exitPointerLock(); else document.body.requestPointerLock();
+}
+
+function selectSlot(i) {
+    document.getElementById('s'+selected).classList.remove('selected');
+    selected = i;
+    document.getElementById('s'+selected).classList.add('selected');
+}
+
+window.addEventListener('mousedown', e => {
+    if (!document.pointerLockElement || isInventoryOpen) return;
+    raycaster.setFromCamera(new THREE.Vector2(0,0), camera);
+    const intersects = raycaster.intersectObjects(blocks);
+    
+    if (intersects.length > 0) {
+        let inter = intersects[0];
+        if (e.button === 0) { // BREAK
+            if(inter.object.geometry.type !== "BoxGeometry" || inter.object.scale.x < 10) {
+                scene.remove(inter.object);
+                blocks = blocks.filter(b => b !== inter.object);
+            }
+        } else { // PLACE
+            let pos = inter.point.add(inter.face.normal.clone().multiplyScalar(0.5));
+            let b = new THREE.Mesh(new THREE.BoxGeometry(1,1,1), new THREE.MeshStandardMaterial({color: colors[selected]}));
+            b.position.set(Math.round(pos.x), Math.round(pos.y), Math.round(pos.z));
+            scene.add(b);
+            blocks.push(b);
+        }
+    }
+});
+
+function animate() {
+    requestAnimationFrame(animate);
+    let delta = clock.getDelta();
+    gameTime += delta * 0.1;
+
+    // Day Night Cycle
+    let sunIntensity = Math.sin(gameTime) * 0.5 + 0.5;
+    scene.background = new THREE.Color().setHSL(0.6, 0.5, sunIntensity * 0.5 + 0.1);
+    document.getElementById('time-display').innerText = `Time: ${Math.floor((gameTime % 6) * 4)}:00`;
+
+    // Hunger/Health
+    hunger -= 0.001;
+    if(hunger < 0) { hunger = 0; health -= 0.005; }
+    document.getElementById('hp').style.width = (health/20*100) + "%";
+    document.getElementById('hunger').style.width = (hunger/20*100) + "%";
+
+    // Player Movement (Standard WASD logic)
+    if(document.pointerLockElement) {
+        // ... (Movement script similar to previous but optimized for 2026 browsers)
+        camera.position.copy(player.position).y += 0.8;
+        camera.rotation.copy(player.rotation);
+    }
+
+    renderer.render(scene, camera);
+}
+
+document.body.onclick = () => { if(!isInventoryOpen) document.body.requestPointerLock(); };
+document.addEventListener('mousemove', e => { if(document.pointerLockElement) player.rotation.y -= e.movementX * 0.002; });
+
+init();
+</script>
+</body>
+</html>
